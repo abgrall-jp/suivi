@@ -95,11 +95,41 @@ function Enseignants() {
   );
 }
 
-/** Barre fine en haut de la page tant qu'un chargement est en cours (dans n'importe quel onglet). */
+/** Barre en haut de la page tant qu'un chargement est en cours (dans n'importe quel onglet) : avancement réel donné par le serveur
+ *  (applications lues sur le total) et temps restant estimé d'après les lectures précédentes. */
+type Progression = { actif: boolean; ecouleMs?: number; total?: number; faites?: number; calcul?: boolean; restantMs?: number; apps?: { nom: string; fait: boolean }[] };
 function BarreChargement() {
   const [n, setN] = useState(0);
+  const [p, setP] = useState<Progression | null>(null);
   useEffect(() => suivreChargements(setN), []);
-  return <div className={`barre-chargement${n > 0 ? " active" : ""}`} role="progressbar" aria-label="Chargement en cours" aria-hidden={n === 0} />;
+  useEffect(() => {
+    if (n === 0) { setP(null); return; }
+    let fini = false;
+    const lire = () => api<Progression>("/api/progression", undefined, true).then(d => { if (!fini) setP(d); }).catch(() => {});
+    const t = setTimeout(lire, 400);
+    const i = setInterval(lire, 700);
+    return () => { fini = true; clearTimeout(t); clearInterval(i); };
+  }, [n]);
+  const reel = n > 0 && p?.actif && (p.total || 0) > 0;
+  // Part faite : applications lues (90 % de la barre) puis calcul ; jamais 100 % avant la fin réelle.
+  const part = reel ? Math.min(0.97, ((p!.faites || 0) / p!.total!) * 0.9 + (p!.calcul ? 0.07 : 0)) : 0;
+  const reste = reel && typeof p!.restantMs === "number" ? Math.max(1, Math.ceil(p!.restantMs / 1000)) : null;
+  const attendues = reel ? (p!.apps || []).filter(a => !a.fait).map(a => a.nom) : [];
+  return (
+    <>
+      <div className={`barre-chargement${n > 0 ? " active" : ""}${reel ? " reelle" : ""}`} role="progressbar" aria-label="Chargement en cours"
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={reel ? Math.round(part * 100) : undefined} aria-hidden={n === 0}>
+        {reel && <span style={{ width: `${Math.round(part * 100)}%` }} />}
+      </div>
+      {reel && (
+        <div className="info-chargement" role="status">
+          {p!.calcul ? "Calcul des notes" : `${p!.faites} application${(p!.faites || 0) > 1 ? "s" : ""} lue${(p!.faites || 0) > 1 ? "s" : ""} sur ${p!.total}`}
+          {reste !== null && ` · environ ${reste} s restante${reste > 1 ? "s" : ""}`}
+          {!p!.calcul && attendues.length > 0 && attendues.length <= 2 && ` · en attente : ${attendues.join(", ")}`}
+        </div>
+      )}
+    </>
+  );
 }
 
 // --- Accueil : élève, parent ou professeur --------------------------------------------------

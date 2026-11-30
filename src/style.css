@@ -159,6 +159,10 @@ td.provisoire, .tableau td.provisoire { background: var(--fond); color: var(--do
 /* Barre de progression des chargements. */
 .barre-chargement { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 50; overflow: hidden; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .barre-chargement.active { opacity: 1; }
+.barre-chargement.reelle { height: 5px; background: rgba(128,128,128,.2); }
+.barre-chargement.reelle::before { display: none; }
+.barre-chargement.reelle > span { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); transition: width .5s ease; }
+.info-chargement { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 4px 12px; font-size: 12px; border-radius: 999px; background: var(--carte); color: var(--texte); border: 1px solid var(--bord); box-shadow: 0 2px 8px rgba(0,0,0,.15); pointer-events: none; }
 .barre-chargement::before { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--accent); animation: chargement 1.2s ease-in-out infinite; }
 @keyframes chargement { from { left: -35%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .barre-chargement::before { animation: none; width: 100%; left: 0; opacity: .6; } }
