@@ -14,6 +14,7 @@ import { empreinteCode as empreinteCodeFamille, genererCode, lireJeton, normalis
 import { textesParEleve, type TextesStudio } from "./lib/studio.ts";
 import { noteDeResultat, trimestresCommences } from "./lib/sequenceur.ts";
 import { plansDe, remarquesParEleve, type PlanPublie, type RemarqueEleve } from "./lib/planclasse.ts";
+import { colonnesFusionnees, fusionnerEvalIA } from "./lib/evaliaMoyenne.ts";
 import { colonnesManuelles, dateDansTrimestre, dateValide, essaiQuiCompte, essaiRetenu, estTrimestre, lireCoef, lireNote, moyenne, noteColonne, noteSur20, periodesParDefaut, TRIMESTRES, type Periodes, type Trimestre } from "./lib/bulletin.ts";
 
 // ---------------------------------------------------------------------------
@@ -181,7 +182,10 @@ function exigerEnseignant() {
     if (!t?.email) return res.status(401).json({ error: "Connexion requise." });
     if (t.email_verified !== true) return res.status(403).json({ error: "Confirmez d'abord votre adresse avec le lien reçu par e-mail, puis reconnectez-vous." });
     const email = t.email.toLowerCase();
-    (req as any).ens = { uid: t.uid, email, nom: String(t.name || email.split("@")[0]), isAdmin: ADMIN_EMAILS.includes(email) } as Enseignant;
+    const ens = { uid: t.uid, email, nom: String(t.name || email.split("@")[0]), isAdmin: ADMIN_EMAILS.includes(email) } as Enseignant;
+    (req as any).ens = ens;
+    // Ne compte comme « activité » que l'ouverture du tableau, du bulletin ou de l'accueil (pas la lecture de la progression).
+    if (!req.path.startsWith("/api/progression")) enseignantsActifs.set(ens.uid, { e: ens, vu: Date.now() });
     next();
   };
 }
@@ -218,7 +222,7 @@ type Donnees = {
   classes: { id: string; name: string }[];
   students: { id: string; name: string; classId: string; className: string; provisionalPassword?: boolean; parentPasswords?: number[] }[];
   exercises: { id: string; title: string }[];
-  results: { id: string; studentId: string; exerciseId: string; exerciseTitle: string; percent: number; score: string; completedAt: number | null }[];
+  results: { id: string; studentId: string; exerciseId: string; exerciseTitle: string; percent: number; score: string; completedAt: number | null; enCours?: boolean }[];
 };
 const cacheDonnees = new Map<string, { at: number; data: Donnees }>();
 const lecturesEnCours = new Map<string, Promise<Donnees>>();
@@ -493,12 +497,30 @@ app.post("/api/apps/retirer", exigerEnseignant(), route(async (req, res) => {
 }));
 
 /** Applications reliées et cochées, avec leurs données (une application qui ne répond pas n'empêche pas les autres). */
+// Avancement réel d'un chargement, pour la barre de progression (GET /api/progression) : applications lues sur le total,
+// et temps restant estimé d'après la durée des lectures précédentes de chaque application (moyenne des 5 dernières).
+type Avancement = { debut: number; apps: { id: string; nom: string; fait: boolean; ms?: number }[]; calcul: boolean; tCalcul?: number; fini: boolean };
+const avancements = new Map<string, Avancement>();
+const dureesLecture = new Map<string, number[]>();
+const noterDuree = (cle: string, ms: number) => { const l = dureesLecture.get(cle) || []; l.push(ms); if (l.length > 5) l.shift(); dureesLecture.set(cle, l); };
+const moyenneDuree = (cle: string, defaut: number) => { const l = dureesLecture.get(cle); return l?.length ? l.reduce((a, b) => a + b, 0) / l.length : defaut; };
+
 async function lireApplications(e: Enseignant, frais = false) {
   const f = await fiche(e);
   const choisies: string[] | null = Array.isArray(f.choisies) ? f.choisies : null;
   const reliees = APPLICATIONS.filter(a => a.eleves && parPorte(a) && f.apps?.[a.id]?.email && (!choisies || choisies.includes(a.id)));
+  const av: Avancement = { debut: Date.now(), apps: reliees.map(a => ({ id: a.id, nom: a.nom, fait: false })), calcul: false, fini: false };
+  avancements.set(e.uid, av);
   const lus = await Promise.all(reliees.map(async a => {
-    try { return { app: a, d: await donnees(a, f.apps[a.id].email, frais) as Donnees | null, erreur: null as string | null }; } catch (err: any) {
+    const t0 = Date.now();
+    const fin = () => {
+      const x = av.apps.find(y => y.id === a.id);
+      if (x) { x.fait = true; x.ms = Date.now() - t0; }
+      // Une lecture presque instantanée vient du cache : elle ne compte pas dans l'estimation.
+      if (Date.now() - t0 > 400) noterDuree(`app:${a.id}`, Date.now() - t0);
+    };
+    try { const d = await donnees(a, f.apps[a.id].email, frais) as Donnees | null; fin(); return { app: a, d, erreur: null as string | null }; } catch (err: any) {
+      fin();
       // Application momentanément injoignable : on garde ses derniers résultats lus (moins de 12 heures).
       const ancien = cacheDonnees.get(`${a.id}:${f.apps[a.id].email}`);
       if (ancien && Date.now() - ancien.at < 12 * 3600e3) {
@@ -511,7 +533,7 @@ async function lireApplications(e: Enseignant, frais = false) {
   return lus;
 }
 
-type Resultat = { percent: number; score: string; at: number | null; manuelle?: boolean };
+type Resultat = { percent: number; score: string; at: number | null; manuelle?: boolean; provisoire?: boolean };
 
 /** Appréciation retenue : celle écrite par l'enseignant dans Suivi, sinon celle de la partie prof du Studio. */
 const appreciationDe = (n: any, studioProf: unknown) => (typeof n?.appreciation === "string" ? n.appreciation : String(studioProf || ""));
@@ -598,6 +620,9 @@ function calculerTableau(e: Enseignant, frais = false) {
 
 async function calculerTableauSansMemo(e: Enseignant, frais = false) {
   const lus = await lireApplications(e, frais);
+  const av = avancements.get(e.uid);
+  const t0Calcul = Date.now();
+  if (av) { av.calcul = true; av.tCalcul = t0Calcul; }
   const ok = lus.filter((l): l is { app: Application; d: Donnees; erreur: null } => !!l.d);
   const rap = await rapprocher(ok);
   const { provisoire, resultat } = rap;
@@ -614,7 +639,7 @@ async function calculerTableauSansMemo(e: Enseignant, frais = false) {
       const refId = refDe.get(`${a.id}:${r.studentId}`);
       if (!refId) continue;
       const parExo = essais.get(refId) || {};
-      (parExo[`${a.id}:${r.exerciseId}`] ||= []).push({ percent: Number(r.percent) || 0, score: String(r.score || ""), at: r.completedAt ?? null });
+      (parExo[`${a.id}:${r.exerciseId}`] ||= []).push({ percent: Number(r.percent) || 0, score: String(r.score || ""), at: r.completedAt ?? null, ...(r.enCours ? { provisoire: true } : {}) });
       essais.set(refId, parExo);
     }
   }
@@ -650,12 +675,24 @@ async function calculerTableauSansMemo(e: Enseignant, frais = false) {
     colonnes: new Set(ok.flatMap(({ app: a, d }) => d.exercises.map(x => `${a.id}:${x.id}`))),
   });
   const presents = new Set(resultat.map(r => r.refId).filter((id): id is string => !!id && gardes.has(id)));
+  const lesApplications = lus.map(l => ({
+    id: l.app.id, code: l.app.code, nom: l.app.nom, erreur: l.erreur,
+    exercices: (l.d?.exercises || []).filter(x => l.d!.results.some(r => r.exerciseId === x.id)).map(x => ({ id: x.id, titre: x.title })),
+  }));
+  // Tous les exercices donnés, même sans résultat : le tableau peut les montrer (exercices non commencés).
+  const toutesLesApplications = lus.map(l => ({
+    id: l.app.id, code: l.app.code, nom: l.app.nom, erreur: l.erreur,
+    exercices: (l.d?.exercises || []).map(x => ({ id: x.id, titre: x.title })),
+  }));
+  // Eval IA : quiz (coef 1) + chatbot (coef 2) d'un même thème = une seule colonne « moyenne ».
+  const fusion = fusionnerEvalIA(lesApplications, toutesLesApplications, essais);
+  noterDuree("calcul", Date.now() - t0Calcul);
+  if (av) av.fini = true;
   return {
     provisoire, refs, presents, essais, plusRecent, resultat,
-    applications: lus.map(l => ({
-      id: l.app.id, code: l.app.code, nom: l.app.nom, erreur: l.erreur,
-      exercices: (l.d?.exercises || []).filter(x => l.d!.results.some(r => r.exerciseId === x.id)).map(x => ({ id: x.id, titre: x.title })),
-    })),
+    applications: fusion.applications,
+    applicationsToutes: fusion.applicationsToutes,
+    themesMoyenne: fusion.themes,
     aVerifier: resultat.filter(r => (r.statut === "a_verifier" || r.statut === "aucun") && !exclu({ id: "", nom: r.nom, prenom: "", classe: r.classe })).length,
     masquees: Array.isArray(fe.colonnesMasquees) ? fe.colonnesMasquees.map(String) as string[] : [],
     classesApps,
@@ -679,6 +716,32 @@ function estExclu(f: any) {
 
 const parNom = (a: EleveRef, b: EleveRef) => a.classe.localeCompare(b.classe, "fr") || a.nom.localeCompare(b.nom, "fr") || a.prenom.localeCompare(b.prenom, "fr");
 
+// Avancement du chargement en cours de l'enseignant (lecture seule, sans donnée d'élève).
+app.get("/api/progression", exigerEnseignant(), route(async (req, res) => {
+  const av = avancements.get(ensDe(req).uid);
+  if (!av || av.fini || Date.now() - av.debut > 120e3) return res.json({ actif: false });
+  const ecoule = Date.now() - av.debut;
+  const faites = av.apps.filter(a => a.fait).length;
+  // Les applications se lisent en parallèle : le temps restant est celui de la plus lente, puis le calcul.
+  const restantLecture = Math.max(0, ...av.apps.filter(a => !a.fait).map(a => moyenneDuree(`app:${a.id}`, 8000) - ecoule));
+  const restantCalcul = av.calcul ? Math.max(0, moyenneDuree("calcul", 1500) - (Date.now() - (av.tCalcul || Date.now()))) : moyenneDuree("calcul", 1500);
+  const restantMs = Math.round(restantLecture + restantCalcul);
+  res.json({
+    actif: true, ecouleMs: ecoule, total: av.apps.length, faites, calcul: av.calcul, restantMs,
+    apps: av.apps.map(a => ({ nom: a.nom, fait: a.fait })),
+  });
+}));
+
+// Préchauffage : tant qu'un enseignant a utilisé Suivi dans la dernière demi-heure, on relit ses applications toutes les
+// 3 minutes, pour que le clic sur une classe ou sur le bulletin tombe sur un résultat déjà prêt. Lecture seule.
+const enseignantsActifs = new Map<string, { e: Enseignant; vu: number }>();
+setInterval(() => {
+  for (const [uid, x] of enseignantsActifs) {
+    if (Date.now() - x.vu > 30 * 60e3) { enseignantsActifs.delete(uid); continue; }
+    calculerTableau(x.e, true).catch(err => console.error("Préchauffage :", err?.message || err));
+  }
+}, 3 * 60e3).unref?.();
+
 // Tableau en direct : une ligne par élève, un bloc par application.
 app.get("/api/tableau", exigerEnseignant(), route(async (req, res) => {
   const t = await calculerTableau(ensDe(req), req.query.frais === "1");
@@ -687,6 +750,7 @@ app.get("/api/tableau", exigerEnseignant(), route(async (req, res) => {
   res.json({
     provisoire: t.provisoire,
     applications: t.applications,
+    applicationsToutes: t.applicationsToutes,
     eleves: t.refs.filter(r => t.presents.has(r.id)).sort(parNom).map(r => ({
       id: r.id, classe: r.classe, nom: r.nom, prenom: r.prenom,
       resultats: Object.fromEntries(Object.entries(t.essais.get(r.id) || {}).map(([k, v]) => [k, t.plusRecent(v)])),
@@ -751,10 +815,22 @@ app.get("/api/bulletin", exigerEnseignant(), route(async (req, res) => {
   const b = (await ref.get()).data() || {};
   const refsClasse = elevesDeClasse(t, classe);
   // Seuls les exercices faits par des élèves de cette classe sont proposés (pas ceux des autres niveaux).
-  const colonnesDispo = toutes.filter(c => refsClasse.some(r => t.essais.get(r.id)?.[c.cle]?.length));
+  const faitParClasse = (cle: string) => refsClasse.some(r => t.essais.get(r.id)?.[cle]?.length);
+  let colonnesDispo = toutes.filter(c => faitParClasse(c.cle));
+  // Option « exercices non commencés » : on peut aussi retenir, à l'avance, un exercice que personne n'a encore fait
+  // (sauf si les classes choisies pour lui dans « Classes par application » excluent celle-ci).
+  if (req.query.tout === "1") {
+    const dejaFait = (cle: string) => [...t.essais.values()].some(p => p[cle]?.length);
+    const admise = (cle: string) => { const p = t.classesApps?.[cle]?.length ? t.classesApps[cle] : t.classesApps?.[cle.split(":")[0]]?.length ? t.classesApps[cle.split(":")[0]] : null; return !p || p.includes(classe); };
+    const dispo = new Set(colonnesDispo.map(c => c.cle));
+    const plus = t.applicationsToutes.flatMap(a => a.exercices.map(x => ({ cle: `${a.id}:${x.id}`, app: a.nom, titre: x.titre })))
+      .filter(c => !dispo.has(c.cle) && !dejaFait(c.cle) && admise(c.cle));
+    colonnesDispo = [...colonnesDispo, ...plus];
+  }
   const titreDe = new Map(toutes.map(c => [c.cle, c.titre]));
-  const colonnes: { cle: string; app: string; titre: string; coef: number }[] = (Array.isArray(b.colonnes) ? b.colonnes : [])
-    .map((c: any) => ({ cle: String(c.cle), app: String(c.app || ""), titre: titreDe.get(c.cle) || String(c.titre || ""), coef: lireCoef(c.coef) }));
+  const colonnes: { cle: string; app: string; titre: string; coef: number }[] = colonnesFusionnees((Array.isArray(b.colonnes) ? b.colonnes : [])
+    .map((c: any) => ({ cle: String(c.cle), app: String(c.app || ""), titre: String(c.titre || ""), coef: lireCoef(c.coef) })), t.themesMoyenne)
+    .map(c => ({ ...c, titre: titreDe.get(c.cle) || c.titre }));
   const externes: { id: string; titre: string }[] = Array.isArray(b.externes) ? b.externes : [];
   const notes: Record<string, any> = b.eleves || {};
   const f = await fiche(e);
@@ -863,7 +939,7 @@ app.post("/api/bulletin/figer", exigerEnseignant(), route(async (req, res) => {
   const le = new Date().toISOString();
   for (const r of elevesDeClasse(t, classe)) {
     if (typeof b.eleves?.[r.id]?.finale === "number") continue;
-    const n = noteSur20(t.essais.get(r.id) || {}, b.colonnes, per[trimestre]);
+    const n = noteSur20(t.essais.get(r.id) || {}, colonnesFusionnees(b.colonnes, t.themesMoyenne), per[trimestre]);
     if (n !== null) maj[r.id] = { finale: n, figeeLe: le };
   }
   await ref.set({ eleves: maj, majLe: le }, { merge: true });
@@ -1275,7 +1351,7 @@ app.post("/api/publier/bulletin", exigerEnseignant(), route(async (req, res) => 
   const t = await calculerTableau(e, true);
   const refs = elevesDeClasse(t, classe).filter(r => !seul || r.id === seul);
   if (seul && !refs.length) throw httpError(404, "Cet élève n'est pas dans cette classe.");
-  const colonnes = (b.colonnes as any[]).map(c => ({ cle: String(c.cle), titre: String(c.titre || ""), coef: lireCoef(c.coef) }));
+  const colonnes = colonnesFusionnees((b.colonnes as any[]).map(c => ({ cle: String(c.cle), titre: String(c.titre || ""), coef: lireCoef(c.coef) })), t.themesMoyenne);
   const externes: { id: string; titre: string }[] = Array.isArray(b.externes) ? b.externes : [];
   const eleves: Record<string, any> = {};
   for (const r of refs) {
@@ -1772,7 +1848,7 @@ app.get("/api/sequenceur/eleve", exigerSequenceur(), route(async (req, res) => {
       const b = docs[3 * i].data();
       if (!b?.colonnes?.length) return;
       const pub = plusRecentes([docs[3 * i + 1].data(), docs[3 * i + 2].data()].filter(Boolean))[0];
-      const colonnes = (b.colonnes as any[]).map(c => ({ cle: String(c.cle), app: String(c.app || ""), titre: String(c.titre || ""), coef: lireCoef(c.coef) }));
+      const colonnes = colonnesFusionnees((b.colonnes as any[]).map(c => ({ cle: String(c.cle), app: String(c.app || ""), titre: String(c.titre || ""), coef: lireCoef(c.coef) })), t.themesMoyenne);
       const finale = b.eleves?.[ref.id]?.finale;
       bulletins.push({
         trimestre: tr, enseignant: String(b.nom || ""), periode: per[tr],
