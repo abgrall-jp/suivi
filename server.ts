@@ -248,7 +248,8 @@ async function lireDonneesPorte(a: Application, email: string): Promise<Donnees>
   const cle = `${a.id}:${email}`;
   const d = await porte(a, `/api/suivi/donnees?email=${encodeURIComponent(email)}`);
   const data: Donnees = {
-    classes: Array.isArray(d.classes) ? d.classes : [],
+    // EduBlockly donne le code de la classe sous « classPassword » (4 chiffres, même code pour toutes les 4e) : lecture seule, rappelé à l'élève dans le Séquenceur.
+    classes: Array.isArray(d.classes) ? d.classes.map((c: any) => (a.id === "edublockly" && !c?.code && /^\d{4}$/.test(String(c?.classPassword ?? "")) ? { ...c, code: String(c.classPassword) } : c)) : [],
     students: Array.isArray(d.students) ? d.students : [],
     exercises: Array.isArray(d.exercises) ? d.exercises : [],
     results: Array.isArray(d.results) ? d.results : [],
