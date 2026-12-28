@@ -12,14 +12,26 @@
     return of.call(window, chemin, { method: corps ? "POST" : "GET", headers: Object.assign({ Authorization: AUTH }, corps ? { "Content-Type": "application/json" } : {}), body: corps ? JSON.stringify(corps) : undefined, cache: "no-store" })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Erreur " + r.status); return j; }); });
   }
+  var AIDE = "<p><b>À quoi serviront ces données ?</b></p>" +
+    "<p>Je cherche à aider les élèves à persévérer plus naturellement, avec un enchaînement d'outils (Séquenceur, Eval IA, Edubot) où l'IA reste ciblée sur des tâches précises, sans usage sauvage.</p>" +
+    "<p>Pour l'instant, les constats viennent d'une seule équipe, sans classe témoin : à prendre avec prudence. Regrouper des chiffres venus de plusieurs enseignants et établissements permet de tester cela à plus grande échelle, de voir ce qui aide vraiment les élèves et ce qui les gêne, et d'améliorer les applications.</p>" +
+    "<p>Ce qui est regroupé : des chiffres d'ensemble (essais, premier et meilleur essai, reprise après un échec), jamais un nom d'élève. Un établissement n'apparaît que s'il compte au moins 3 enseignants ayant accepté. Votre accord est facultatif et modifiable à tout moment.</p>";
+  function bulleAide(parent) {
+    var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-aide", "1"); b.textContent = "?"; b.title = "À quoi serviront ces données ?";
+    b.style.cssText = "cursor:pointer;width:26px;height:26px;border-radius:50%;border:1px solid var(--bord,#3c4043);background:transparent;color:inherit;font-weight:700;margin-left:8px";
+    var p = document.createElement("div"); p.setAttribute("data-aide-texte", "1"); p.style.cssText = "display:none;margin:8px 0;padding:10px 12px;border:1px solid var(--bord,#3c4043);border-radius:10px;font-size:14px"; p.innerHTML = AIDE;
+    b.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); p.style.display = p.style.display === "none" ? "block" : "none"; };
+    return { b: b, p: p };
+  }
   function invite() {
     if (document.querySelector("[data-etab-invite]")) return;
     var d = document.createElement("div"); d.setAttribute("data-etab-invite", "1");
-    d.style.cssText = CS + ";position:fixed;right:16px;bottom:16px;max-width:380px;z-index:9999;box-shadow:0 4px 24px #0008";
-    d.innerHTML = "<b>Votre établissement</b><p>Indiquez-le pour que les analyses puissent être comparées par établissement (aucun nom d'élève).</p>" +
+    d.style.cssText = CS + ";position:fixed;right:16px;bottom:16px;max-width:380px;max-height:90vh;overflow:auto;z-index:9999;box-shadow:0 4px 24px #0008";
+    d.innerHTML = "<b>Votre établissement</b><span data-ou></span><div data-ap></div><p>Indiquez-le pour que les analyses puissent être comparées par établissement (aucun nom d'élève).</p>" +
       '<input data-v maxlength="120" placeholder="Ex. : Saint-Gabriel" style="width:100%;box-sizing:border-box;padding:7px;border-radius:8px;border:1px solid var(--bord,#3c4043);background:transparent;color:inherit">' +
       '<p><label><input type="checkbox" data-p> J\'accepte que les chiffres de mes analyses, sans aucun nom d\'élève, soient regroupés par établissement. Modifiable à tout moment.</label></p>' +
       '<button data-ok style="cursor:pointer;padding:7px 14px;border-radius:8px">Enregistrer</button> <button data-plus-tard style="cursor:pointer;padding:7px 14px;border-radius:8px;background:transparent;color:inherit;border:1px solid var(--bord,#3c4043)">Plus tard</button><p data-m style="color:#f87171"></p>';
+    var a = bulleAide(); d.querySelector("[data-ou]").appendChild(a.b); d.querySelector("[data-ap]").appendChild(a.p);
     d.querySelector("[data-plus-tard]").onclick = function () { d.remove(); };
     d.querySelector("[data-ok]").onclick = function () {
       var v = d.querySelector("[data-v]").value.trim(); if (!v) return;
