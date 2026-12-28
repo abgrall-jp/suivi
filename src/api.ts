@@ -35,7 +35,7 @@ async function appel<T>(chemin: string, body?: unknown): Promise<T> {
 
 export type AppCatalogue = { id: string; code: string; nom: string; url: string; eleves: boolean; prete: boolean };
 export type Moi = {
-  email: string; nom: string; etablissement: string; isAdmin: boolean; choisies: string[] | null; mails: boolean;
+  email: string; nom: string; etablissement: string; partageAnalyses: boolean; isAdmin: boolean; choisies: string[] | null; mails: boolean;
   apps: Record<string, { email: string; nomDansAppli: string; relieeLe: string }>;
   catalogue: AppCatalogue[];
 };

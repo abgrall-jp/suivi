@@ -354,7 +354,7 @@ app.get("/api/moi", exigerEnseignant(), route(async (req, res) => {
   const e = ensDe(req);
   const f = await fiche(e);
   res.json({
-    email: e.email, nom: f.nom || e.nom, etablissement: String(f.etablissement || ""), isAdmin: e.isAdmin, choisies: Array.isArray(f.choisies) ? f.choisies : null, apps: f.apps || {},
+    email: e.email, nom: f.nom || e.nom, etablissement: String(f.etablissement || ""), partageAnalyses: f.partageAnalyses === true, isAdmin: e.isAdmin, choisies: Array.isArray(f.choisies) ? f.choisies : null, apps: f.apps || {},
     catalogue: APPLICATIONS.map(a => ({ id: a.id, code: a.code, nom: a.nom, url: urlDe(a), eleves: a.eleves, prete: estPrete(a) })),
     mails: !!mailer,
   });
@@ -987,7 +987,7 @@ app.post("/api/etablissement", exigerEnseignant(), route(async (req, res) => {
   const e = ensDe(req);
   const etablissement = nettoyerEtab(req.body?.etablissement);
   await fiche(e);
-  await db.doc(`enseignants/${e.uid}`).set({ etablissement, etablissementPar: "enseignant", etablissementLe: new Date().toISOString() }, { merge: true });
+  await db.doc(`enseignants/${e.uid}`).set({ etablissement, partageAnalyses: req.body?.partageAnalyses === true, etablissementPar: "enseignant", etablissementLe: new Date().toISOString() }, { merge: true });
   res.json({ ok: true, etablissement });
 }));
 

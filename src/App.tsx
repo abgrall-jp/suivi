@@ -96,13 +96,15 @@ function Enseignants() {
 /** Établissement de l'enseignant : demandé tant qu'il est vide ; sert au filtre des analyses. */
 function InviteEtablissement({ onFini }: { onFini: () => void }) {
   const [v, setV] = useState("");
+  const [partage, setPartage] = useState(false);
   const [msg, setMsg] = useState("");
   return (
     <div className="carte" style={{ marginBottom: 16 }}>
       <strong>Votre établissement</strong>
       <p>Indiquez le nom de votre établissement : il permet de filtrer les analyses par établissement (aucun nom d'élève n'est concerné).</p>
       <input value={v} maxLength={120} placeholder="Ex. : Saint-Gabriel, Saint-Jacques de la Lande…" onChange={e => setV(e.target.value)} />{" "}
-      <button disabled={!v.trim()} onClick={async () => { try { await api("/api/etablissement", { etablissement: v }); onFini(); } catch (e: any) { setMsg(e.message); } }}>Enregistrer</button>
+      <p><label><input type="checkbox" checked={partage} onChange={e => setPartage(e.target.checked)} /> J'accepte que les chiffres de mes analyses (sans aucun nom d'élève) soient regroupés par établissement pour des comparaisons d'ensemble. Modifiable à tout moment.</label></p>
+      <button disabled={!v.trim()} onClick={async () => { try { await api("/api/etablissement", { etablissement: v, partageAnalyses: partage }); onFini(); } catch (e: any) { setMsg(e.message); } }}>Enregistrer</button>
       {msg && <p className="erreur">{msg}</p>}
     </div>
   );
