@@ -64,7 +64,7 @@ module.exports = function (app, ctx) {
         apps: Object.fromEntries(Object.entries(apps).map(([a, t]) => [a, {
           essais: t.essais, exercicesNotes: t.notees,
           premierEssai: arrondi(moy(t.premiers)), meilleurEssai: arrondi(moy(t.meilleurs)),
-          gainRelatif: arrondi((moy(t.gains) ?? NaN) * 100) || null,
+          gainRelatif: t.gains.length ? arrondi(moy(t.gains) * 100) : null,
           repriseApresEchec: t.rates ? arrondi((t.repris / t.rates) * 100) : null,
         }])),
       });
