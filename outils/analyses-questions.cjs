@@ -72,7 +72,8 @@ module.exports = function (app, ctx) {
         const d = await ctx.porte(a, "/api/suivi/questions?email=" + encodeURIComponent(email));
         for (const q of Array.isArray(d.questions) ? d.questions : []) {
           if (!q || !q.eleveId || !q.seanceId) continue;
-          lignes.push({ app: id, seanceId: String(q.seanceId), seance: String(q.seance || ""), classe: String(q.classe || ""), eleveId: String(q.eleveId), choix: String(q.choix || ""), reponseCorrecte: q.reponseCorrecte, date: q.date || null,
+          // Edubot n'a pas de séance (seanceId vient du navigateur) : une ligne de résultats par classe.
+          lignes.push({ app: id, seanceId: id === "edubot" ? "edubot" : String(q.seanceId), seance: id === "edubot" ? "Dialogues Edubot" : String(q.seance || ""), classe: String(q.classe || ""), eleveId: String(q.eleveId), choix: String(q.choix || ""), reponseCorrecte: q.reponseCorrecte, date: q.date || null,
             question: q.question ? { niveau: q.question.niveau, evolution: q.question.evolution, date: q.question.date } : null });
         }
       } catch (err) { messages.push((a.nom || id) + " : " + String(err?.message || err)); }
