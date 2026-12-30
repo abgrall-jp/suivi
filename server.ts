@@ -354,7 +354,7 @@ app.get("/api/moi", exigerEnseignant(), route(async (req, res) => {
   const e = ensDe(req);
   const f = await fiche(e);
   res.json({
-    email: e.email, nom: f.nom || e.nom, isAdmin: e.isAdmin, choisies: Array.isArray(f.choisies) ? f.choisies : null, apps: f.apps || {},
+    email: e.email, nom: f.nom || e.nom, etablissement: String(f.etablissement || ""), partageAnalyses: f.partageAnalyses === true, isAdmin: e.isAdmin, choisies: Array.isArray(f.choisies) ? f.choisies : null, apps: f.apps || {},
     catalogue: APPLICATIONS.map(a => ({ id: a.id, code: a.code, nom: a.nom, url: urlDe(a), eleves: a.eleves, prete: estPrete(a) })),
     mails: !!mailer,
   });
@@ -976,6 +976,40 @@ app.post("/api/exclus", exigerEnseignant(), route(async (req, res) => {
   await fiche(e);
   await db.doc(`enseignants/${e.uid}`).set({ exclus }, { merge: true });
   res.json({ ok: true, exclus });
+}));
+
+// --- Établissement de l'enseignant (filtre des analyses) -------------------------------------------
+// Champ libre rempli par l'enseignant (invite à la première ouverture) et corrigeable par l'administrateur.
+// Ne touche à aucune donnée d'élève.
+const nettoyerEtab = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+
+app.post("/api/etablissement", exigerEnseignant(), route(async (req, res) => {
+  const e = ensDe(req);
+  const etablissement = nettoyerEtab(req.body?.etablissement);
+  await fiche(e);
+  await db.doc(`enseignants/${e.uid}`).set({ etablissement, partageAnalyses: req.body?.partageAnalyses === true, etablissementPar: "enseignant", etablissementLe: new Date().toISOString() }, { merge: true });
+  res.json({ ok: true, etablissement });
+}));
+
+// Enseignants avec leur établissement (administrateur) : ni élève ni résultat.
+app.get("/api/admin/etablissements", exigerEnseignant(), route(async (req, res) => {
+  if (!ensDe(req).isAdmin) throw httpError(403, "Réservé à l'administrateur.");
+  const snap = await db.collection("enseignants").select("email", "nom", "etablissement").get();
+  const enseignants = snap.docs.map(d => ({ uid: d.id, email: String(d.get("email") || ""), nom: String(d.get("nom") || ""), etablissement: String(d.get("etablissement") || "") }))
+    .sort((a, b) => a.email.localeCompare(b.email));
+  const etablissements = Array.from(new Set(enseignants.map(x => x.etablissement).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  res.json({ enseignants, etablissements });
+}));
+
+app.post("/api/admin/etablissements", exigerEnseignant(), route(async (req, res) => {
+  if (!ensDe(req).isAdmin) throw httpError(403, "Réservé à l'administrateur.");
+  const uid = String(req.body?.uid || "");
+  if (!uid) throw httpError(400, "Enseignant manquant.");
+  const ref = db.doc(`enseignants/${uid}`);
+  if (!(await ref.get()).exists) throw httpError(404, "Enseignant introuvable.");
+  const etablissement = nettoyerEtab(req.body?.etablissement);
+  await ref.set({ etablissement, etablissementPar: "administrateur", etablissementLe: new Date().toISOString() }, { merge: true });
+  res.json({ ok: true, etablissement });
 }));
 
 // Liste des élèves de l'établissement (administrateur) : Classe ; Nom ; Prénom, collée depuis un tableur.

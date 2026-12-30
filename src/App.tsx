@@ -78,6 +78,7 @@ function Enseignants() {
         <span className="moi">{moi.email} <button className="lien" onClick={deconnexion}>Déconnexion</button></span>
       </header>
       <main>
+        {moi.etablissement === "" && <InviteEtablissement onFini={chargerMoi} />}
         <div hidden={onglet !== "tableau"}><VueTableau moi={moi} onAVerifier={setAVerifier} allerA={setOnglet} actif={onglet === "tableau"} /></div>
         {bulletinVu && <div hidden={onglet !== "bulletin"}><VueBulletin actif={onglet === "bulletin"} /></div>}
         {onglet === "familles" && <VueCodesFamille />}
@@ -85,9 +86,49 @@ function Enseignants() {
         {onglet === "parents" && pp && <VueParents classes={pp.gerees} />}
         {onglet === "applications" && <MesApplications moi={moi} onChange={chargerMoi} />}
         {onglet === "correspondances" && <VueCorrespondances onChange={setAVerifier} />}
-        {onglet === "eleves" && moi.isAdmin && <ListeEtablissement />}
+        {onglet === "eleves" && moi.isAdmin && <><ListeEtablissement /><EtablissementsEnseignants /></>}
         {onglet === "consommation" && moi.isAdmin && <VueConsommation />}
       </main>
+    </div>
+  );
+}
+
+/** Établissement de l'enseignant : demandé tant qu'il est vide ; sert au filtre des analyses. */
+function InviteEtablissement({ onFini }: { onFini: () => void }) {
+  const [v, setV] = useState("");
+  const [partage, setPartage] = useState(false);
+  const [msg, setMsg] = useState("");
+  return (
+    <div className="carte" style={{ marginBottom: 16 }}>
+      <strong>Votre établissement</strong>
+      <p>Indiquez le nom de votre établissement : il permet de filtrer les analyses par établissement (aucun nom d'élève n'est concerné).</p>
+      <input value={v} maxLength={120} placeholder="Ex. : Saint-Gabriel, Saint-Jacques de la Lande…" onChange={e => setV(e.target.value)} />{" "}
+      <p><label><input type="checkbox" checked={partage} onChange={e => setPartage(e.target.checked)} /> J'accepte que les chiffres de mes analyses (sans aucun nom d'élève) soient regroupés par établissement pour des comparaisons d'ensemble. Modifiable à tout moment.</label></p>
+      <button disabled={!v.trim()} onClick={async () => { try { await api("/api/etablissement", { etablissement: v, partageAnalyses: partage }); onFini(); } catch (e: any) { setMsg(e.message); } }}>Enregistrer</button>
+      {msg && <p className="erreur">{msg}</p>}
+    </div>
+  );
+}
+
+/** Administrateur : établissement de chaque enseignant, corrigeable. */
+function EtablissementsEnseignants() {
+  const [d, setD] = useState<{ enseignants: { uid: string; email: string; nom: string; etablissement: string }[]; etablissements: string[] } | null>(null);
+  const [msg, setMsg] = useState("");
+  const charger = useCallback(() => { api("/api/admin/etablissements").then(setD).catch((e: any) => setMsg(e.message)); }, []);
+  useEffect(charger, [charger]);
+  if (!d) return <p>{msg || "Chargement…"}</p>;
+  return (
+    <div className="carte" style={{ marginTop: 16 }}>
+      <h3>Établissement des enseignants</h3>
+      <datalist id="liste-etabs">{d.etablissements.map(x => <option key={x} value={x} />)}</datalist>
+      <table>
+        <tbody>{d.enseignants.map(x => (
+          <tr key={x.uid}><td>{x.nom || x.email}<br /><small>{x.email}</small></td>
+            <td><input list="liste-etabs" defaultValue={x.etablissement} maxLength={120}
+              onBlur={async e => { const v = e.target.value; if (v.trim() === x.etablissement) return; try { await api("/api/admin/etablissements", { uid: x.uid, etablissement: v }); charger(); } catch (er: any) { setMsg(er.message); } }} /></td></tr>
+        ))}</tbody>
+      </table>
+      {msg && <p className="erreur">{msg}</p>}
     </div>
   );
 }
