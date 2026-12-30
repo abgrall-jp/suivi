@@ -16,13 +16,12 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function pc(x, n) { return x === null || x === undefined || n === 0 ? "–" : Math.round(100 * x / n) + " %"; }
   var DEMO = { seuil: 5, seances: [
-    { app: "sequenceur", seance: "Séance 4", classe: "401", n: 24, choix: { reponds: 12, questionne: 3, deux: 9 }, niveaux: { debut: { factuelle: 14, procedurale: 6, conceptuelle: 3, metacognitive: 1 }, fin: { factuelle: 7, procedurale: 7, conceptuelle: 8, metacognitive: 2 } }, gainMoyen: 0.8, reussite: { deux: 78, reponds: 64 } },
-    { app: "sequenceur", seance: "Séance 5", classe: "401", n: 23, choix: { reponds: 8, questionne: 4, deux: 11 }, niveaux: { debut: { factuelle: 9, procedurale: 7, conceptuelle: 5, metacognitive: 2 }, fin: { factuelle: 5, procedurale: 6, conceptuelle: 9, metacognitive: 3 } }, gainMoyen: 0.6, reussite: { deux: 81, reponds: 66 } },
-    { app: "evalia", seance: "Quiz réseaux", classe: "401", n: 22, choix: { reponds: 15, questionne: 2, deux: 5 }, niveaux: { debut: { factuelle: 12, procedurale: 6, conceptuelle: 3, metacognitive: 1 }, fin: { factuelle: 10, procedurale: 6, conceptuelle: 5, metacognitive: 1 } }, gainMoyen: 0.3, reussite: { deux: 72, reponds: 69 } },
-    { app: "edubot", seance: "Compétence 3", classe: "402", n: 3, choix: { reponds: 2, questionne: 0, deux: 1 }, niveaux: null, gainMoyen: null, reussite: null }
-  ], meilleures: [
-    { app: "sequenceur", seance: "Séance 5", niveau: "metacognitive", texte: "Comment saurais-je que j'ai compris la différence entre une adresse IP et un nom de domaine ?" },
-    { app: "sequenceur", seance: "Séance 4", niveau: "conceptuelle", texte: "Pourquoi un paquet peut-il arriver dans le désordre sans que le message soit perdu ?" }
+    { app: "sequenceur", seanceId: "s4", seance: "Séance 4", classe: "401", n: 24, items: 24, choix: { reponds: 12, questionne: 3, deux: 9 }, questionsMontent: 41, reussite: { deux: 78, reponds: 64 } },
+    { app: "sequenceur", seanceId: "s5", seance: "Séance 5", classe: "401", n: 23, items: 23, choix: { reponds: 8, questionne: 4, deux: 11 }, questionsMontent: 55, reussite: { deux: 81, reponds: 66 } },
+    { app: "evalia", seanceId: "q1", seance: "Quiz réseaux", classe: "401", n: 22, items: 22, choix: { reponds: 15, questionne: 2, deux: 5 }, questionsMontent: 30, reussite: null },
+    { app: "edubot", seanceId: "c3", seance: "Compétence 3", classe: "402", n: 3, items: 3, choix: null, questionsMontent: null, reussite: null }
+  ], sequences: [
+    { app: "sequenceur", classe: "401", eleves: 21, debut: { factuelle: 14, procedurale: 4, conceptuelle: 2, metacognitive: 1 }, fin: { factuelle: 6, procedurale: 5, conceptuelle: 8, metacognitive: 2 } }
   ] };
   function charger() {
     if (ETAT) return; ETAT = "attente";
@@ -32,25 +31,23 @@
       .then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) { DONNEES = j; ETAT = "ok"; }).catch(function () { ETAT = "absent"; });
   }
   function bloc() {
-    var d = DONNEES, seuil = d.seuil || 5, h = '<h3 style="margin-top:20px">Questions des élèves</h3><p style="margin:4px 0 10px">Choix « Je réponds », « Je questionne » ou les deux, par séance. Chaque élève est comparé à sa propre question précédente, jamais aux autres. Une ligne n\'est détaillée qu\'à partir de ' + seuil + " élèves.</p>";
+    var d = DONNEES, seuil = d.seuil || 5, h = '<h3 style="margin-top:20px">Questions des élèves</h3><p style="margin:4px 0 10px">Choix « Je réponds », « Je questionne » ou les deux, par séance. Chaque élève est comparé à sa propre question précédente, jamais aux autres. Rien n\'est détaillé sous ' + seuil + " élèves.</p>";
     var lignes = d.seances || [];
     if (!lignes.length) return h + "<p>Aucune séance avec questions pour le moment.</p>";
-    h += '<div style="' + CS + ';overflow:auto"><table style="border-collapse:collapse;width:100%"><thead><tr>' + ["Application", "Séance", "Classe", "Élèves", "Je réponds", "Je questionne", "Les deux", "Gain moyen vs question précédente"].map(function (t) { return '<th style="' + TH + '">' + t + "</th>"; }).join("") + "</tr></thead><tbody>";
+    h += '<div style="' + CS + ';overflow:auto"><table style="border-collapse:collapse;width:100%"><thead><tr>' + ["Application", "Séance", "Classe", "Élèves", "Je réponds", "Je questionne", "Les deux", "Questions qui montent de niveau"].map(function (t) { return '<th style="' + TH + '">' + t + "</th>"; }).join("") + "</tr></thead><tbody>";
     lignes.forEach(function (s) {
-      var ok = s.n >= seuil, c = s.choix || {};
-      h += "<tr>" + [esc(APPS[s.app] || s.app), esc(s.seance), esc(s.classe), s.n, ok ? pc(c.reponds, s.n) : "–", ok ? pc(c.questionne, s.n) : "–", ok ? pc(c.deux, s.n) : "–", ok && s.gainMoyen !== null && s.gainMoyen !== undefined ? "+" + String(s.gainMoyen).replace(".", ",") + " niveau" : "–"].map(function (t) { return '<td style="' + TH + '">' + t + "</td>"; }).join("") + "</tr>";
+      var c = s.choix;
+      h += "<tr>" + [esc(APPS[s.app] || s.app), esc(s.seance), esc(s.classe), s.n, c ? pc(c.reponds, s.items) : "–", c ? pc(c.questionne, s.items) : "–", c ? pc(c.deux, s.items) : "–", s.questionsMontent === null || s.questionsMontent === undefined ? "–" : s.questionsMontent + " %"].map(function (t) { return '<td style="' + TH + '">' + t + "</td>"; }).join("") + "</tr>";
     });
     h += "</tbody></table></div>";
-    var av = lignes.filter(function (s) { return s.n >= seuil && s.niveaux; });
-    if (av.length) {
-      var deb = { factuelle: 0, procedurale: 0, conceptuelle: 0, metacognitive: 0 }, fin = { factuelle: 0, procedurale: 0, conceptuelle: 0, metacognitive: 0 }, td = 0, tf = 0;
-      av.forEach(function (s) { NIV.forEach(function (k) { deb[k[0]] += s.niveaux.debut[k[0]] || 0; fin[k[0]] += s.niveaux.fin[k[0]] || 0; td += s.niveaux.debut[k[0]] || 0; tf += s.niveaux.fin[k[0]] || 0; }); });
-      h += '<div style="' + CS + '"><b>Niveau des questions, début et fin de séquence</b><table style="border-collapse:collapse;margin-top:8px"><thead><tr><th style="' + TH + '">Niveau</th><th style="' + TH + '">Début</th><th style="' + TH + '">Fin</th></tr></thead><tbody>' +
-        NIV.map(function (k) { return "<tr><td style='" + TH + "'>" + k[1] + "</td><td style='" + TH + "'>" + pc(deb[k[0]], td) + "</td><td style='" + TH + "'>" + pc(fin[k[0]], tf) + "</td></tr>"; }).join("") + "</tbody></table></div>";
-    }
-    var cr = lignes.filter(function (s) { return s.n >= seuil && s.reussite; });
+    (d.sequences || []).forEach(function (q) {
+      var td = 0, tf = 0; NIV.forEach(function (k) { td += q.debut[k[0]] || 0; tf += q.fin[k[0]] || 0; });
+      h += '<div style="' + CS + '"><b>Niveau des questions, début et fin de séquence : ' + esc(APPS[q.app] || q.app) + ", classe " + esc(q.classe) + " (" + q.eleves + " élèves)</b><table style=\"border-collapse:collapse;margin-top:8px\"><thead><tr><th style=\"" + TH + '">Niveau</th><th style="' + TH + '">Début</th><th style="' + TH + '">Fin</th></tr></thead><tbody>' +
+        NIV.map(function (k) { return "<tr><td style='" + TH + "'>" + k[1] + "</td><td style='" + TH + "'>" + pc(q.debut[k[0]], td) + "</td><td style='" + TH + "'>" + pc(q.fin[k[0]], tf) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+    });
+    var cr = lignes.filter(function (s) { return s.reussite; });
     if (cr.length) h += '<div style="' + CS + '"><b>Réussite à la réponse classique</b><p style="margin:6px 0 0">' + cr.map(function (s) { return esc(s.seance) + " : « les deux » " + s.reussite.deux + " %, « je réponds » seul " + s.reussite.reponds + " %"; }).join(" · ") + "</p><p style='font-size:13px;margin:6px 0 0'>Lecture prudente : c'est une corrélation, pas une cause.</p></div>";
-    if ((d.meilleures || []).length) h += '<div style="' + CS + '"><b>Questions à reprendre avec la classe</b> (sans nom d\'élève)<ul style="margin:8px 0 0;padding-left:20px">' + d.meilleures.map(function (m) { return "<li>" + esc(m.texte) + " <small>(" + esc(m.seance) + ")</small></li>"; }).join("") + "</ul></div>";
+    if ((d.messages || []).length) h += '<p style="color:#fbbf24">' + d.messages.map(esc).join("<br>") + "</p>";
     return h;
   }
   function dessiner() {

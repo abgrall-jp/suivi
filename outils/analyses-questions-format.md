@@ -1,21 +1,20 @@
-# Format attendu par outils/analyses-questions.js (provisoire, à valider avec le fil « Valoriser les questions »)
+# Analyses de Suivi : choix « Je réponds / Je questionne » (état du 30/12)
 
-`GET /api/analyses/questions` (enseignant connecté ; ses propres classes seulement) :
+## Ce que Suivi lit
+Chaque application (Séquenceur, Edubot, Eval IA) doit exposer, derrière la clé de liaison de Suivi (comme `/api/suivi/sessions`) :
+
+`GET /api/suivi/questions?email=<enseignant>` → les lignes de `questionsEleves` de CET enseignant, SANS nom d'élève :
 
 ```json
-{ "seuil": 5,
-  "seances": [{ "app": "sequenceur|evalia|edubot", "seance": "Séance 4", "classe": "401", "n": 24,
-    "choix": { "reponds": 12, "questionne": 3, "deux": 9 },
-    "niveaux": { "debut": {"factuelle":14,"procedurale":6,"conceptuelle":3,"metacognitive":1}, "fin": {…} },
-    "gainMoyen": 0.8,
-    "reussite": { "deux": 78, "reponds": 64 } }],
-  "meilleures": [{ "app": "…", "seance": "…", "niveau": "conceptuelle", "texte": "…" }] }
+{ "questions": [{ "seanceId": "…", "seance": "titre de la séance", "classe": "401", "eleveId": "…", "itemId": "…",
+  "choix": "reponds | questionne | les_deux", "reponseCorrecte": true, "date": "ISO",
+  "question": { "niveau": "factuelle|procedurale|conceptuelle|metacognitive", "evolution": "premiere|monte|stable|baisse", "date": "ISO" } }] }
 ```
-- `n` = élèves de la classe ayant fait la séance ; les parts ne sont affichées qu'à partir de `seuil`.
-- `gainMoyen` = moyenne, sur les élèves, du changement de niveau par rapport à LEUR question précédente (jamais comparée aux autres).
-- `reussite` = % de réussite à la réponse classique, selon le choix (corrélation).
-- `meilleures` : textes de questions sans nom ni identifiant (donnée personnelle : à mentionner dans le « ? » et la mention RGPD).
-- Aucun identifiant d'élève dans la réponse. Tant que la route renvoie 404, le bouton n'apparaît pas.
+`question` est null quand `choix = reponds`. Le texte de la question, `gain` et `eleveNom` ne sont pas demandés (le barème n'est pas validé ; le nom n'a rien à faire dans Suivi).
 
-## Source des agrégats
-Les agrégats ci-dessus se calculent côté serveur à partir des lignes d'enregistrement proposées dans `/mnt/project-files/analyse-globale/format-enregistrement-questions.md` (une ligne par item : app, seanceId, eleveId, classeId, etablissementId, periode, choix, question.niveau / evolution / gain, reponseCorrecte). Correspondances : `choix` = reponds | questionne | les_deux → `reponds` | `questionne` | `deux` ; `evolution` (monte/stable/baisse/premiere) → `gainMoyen` ; `reponseCorrecte` croisé avec `choix` → `reussite`. Aucun champ supplémentaire n'est nécessaire pour Suivi.
+## Ce que Suivi renvoie à l'écran : `GET /api/analyses/questions`
+`seances[]` (par application, séance, classe : élèves, part des choix, part des questions qui montent de niveau, réussite à la réponse classique selon le choix) et `sequences[]` (début/fin de séquence par application et classe, première et dernière question de chaque élève, comparées à lui-même seulement). Rien n'est renvoyé sous 5 élèves. Aucun identifiant d'élève ni texte de question ne sort de Suivi.
+
+## État
+- Suivi (`outils/analyses-questions.cjs` + `.js`) : prêt, testé hors ligne, NON installé.
+- Applications : route `/api/suivi/questions` à ajouter (demandée au fil « Valoriser les questions »).
